@@ -65,7 +65,7 @@
 }
 
 .week-grid-scroll {
-  overflow-x: auto;
+  overflow: auto;
   padding-bottom: 4px;
 }
 
@@ -74,6 +74,36 @@
   gap: var(--day-gap);
   width: max-content;
   margin-inline: auto;
+}
+
+.month-section {
+  display: grid;
+  gap: var(--day-gap);
+  width: max-content;
+}
+
+/* Month boundary: a labeled divider that pushes the new month down */
+.month-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #5f6368;
+  white-space: nowrap;
+}
+
+.month-divider::before,
+.month-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #0002;
+}
+
+.scroll-sentinel {
+  height: 1px;
 }
 
 .week-row {
@@ -201,6 +231,15 @@
 }
 
 @media (prefers-color-scheme: dark) {
+  .month-divider {
+    color: #9aa0a6;
+  }
+
+  .month-divider::before,
+  .month-divider::after {
+    background: #ffffff26;
+  }
+
   .day-card {
     background: #26282c;
     border-color: #ffffff1f;

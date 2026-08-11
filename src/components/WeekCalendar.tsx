@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import TaskDialog from './TaskDialog'
 import type { Task } from '../types'
@@ -19,6 +19,8 @@ const MIN_DAY_SIZE = 96
 const MAX_DAY_SIZE = 300
 /** Hold a day card this long with the primary button to create a task. */
 const LONG_PRESS_MS = 500
+/** Extra weeks to load whenever scrolling reaches either end. */
+const SCROLL_CHUNK = 8
 
 interface WeekInfo {
   week: number
@@ -41,6 +43,12 @@ function startOfWeek(date: Date): Date {
   d.setHours(0, 0, 0, 0)
   const daysSinceMonday = (d.getDay() + 6) % 7
   d.setDate(d.getDate() - daysSinceMonday)
+  return d
+}
+
+function addDays(date: Date, days: number): Date {
+  const d = new Date(date)
+  d.setDate(d.getDate() + days)
   return d
 }
 
@@ -84,11 +92,40 @@ interface WeekCalendarProps {
   onCreateTask: (task: Omit<Task, 'id'>) => void
 }
 
+interface WeekRow {
+  key: string
+  week: number
+  days: Date[]
+}
+
+interface MonthSection {
+  key: string
+  label: string
+  weeks: WeekRow[]
+}
+
 function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   const containerRef = useRef<HTMLElement>(null)
   const headerRef = useRef<HTMLElement>(null)
-  const [anchorDate, setAnchorDate] = useState(() => new Date())
-  const [layout, setLayout] = useState({ daySize: MIN_DAY_SIZE, weeks: 1 })
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const topSentinelRef = useRef<HTMLDivElement>(null)
+  const bottomSentinelRef = useRef<HTMLDivElement>(null)
+
+  const [layout, setLayout] = useState({
+    daySize: MIN_DAY_SIZE,
+    weeksPerScreen: 1,
+    viewportHeight: 600,
+  })
+  // First rendered week (its Monday) and how many weeks are loaded so far.
+  const [rangeStart, setRangeStart] = useState(() => startOfWeek(new Date()))
+  const [weekCount, setWeekCount] = useState(() => {
+    const estimatedHeight = window.innerHeight - 180
+    const screens = Math.max(
+      1,
+      Math.floor((estimatedHeight + DAY_GAP) / (MIN_DAY_SIZE + DAY_GAP)),
+    )
+    return screens * 2
+  })
 
   // Task creation dialog: which day to pre-fill and a key so the dialog
   // resets its form state every time it is opened.
@@ -96,6 +133,11 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   const [dialogDate, setDialogDate] = useState(() => new Date())
   const [dialogKey, setDialogKey] = useState(0)
   const dialogOpenRef = useRef(false)
+
+  // Infinite-scroll guards: avoid overlapping loads and keep the viewport
+  // still while weeks are inserted above.
+  const loadingRef = useRef(false)
+  const prependHeightRef = useRef(0)
 
   const pressTimerRef = useRef<number | null>(null)
 
@@ -133,8 +175,9 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
     )
   }
 
-  // Fit as many full week rows as the space below the header allows, then
-  // grow the day squares to fill the leftover width and height.
+  // Size the day squares and the scroll viewport to the available space:
+  // as many full week rows per screen as fit, then grow the squares to fill
+  // the leftover width and height.
   useEffect(() => {
     const update = () => {
       const container = containerRef.current
@@ -165,8 +208,9 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
       )
 
       setLayout({
-        weeks,
+        weeksPerScreen: weeks,
         daySize: clamp(Math.min(widthBased, heightBased), MIN_DAY_SIZE, MAX_DAY_SIZE),
+        viewportHeight: Math.max(200, availableHeight),
       })
     }
 
@@ -181,19 +225,76 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
     }
   }, [])
 
-  const weekStart = startOfWeek(anchorDate)
+  // Infinite scroll: load more weeks whenever a sentinel enters the viewport.
+  useEffect(() => {
+    const scroller = scrollRef.current
+    const top = topSentinelRef.current
+    const bottom = bottomSentinelRef.current
+    if (!scroller || !top || !bottom) return
 
-  const weeks = Array.from({ length: layout.weeks }, (_, weekIndex) => {
-    const start = new Date(weekStart)
-    start.setDate(weekStart.getDate() + weekIndex * 7)
-    const { week } = getISOWeek(start)
-    const days = DAY_LABELS.map((_, dayIndex) => {
-      const date = new Date(start)
-      date.setDate(start.getDate() + dayIndex)
-      return date
-    })
-    return { week, days }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (loadingRef.current) return
+        for (const entry of entries) {
+          if (entry.target === top && entry.isIntersecting && scroller.scrollTop <= 2) {
+            loadingRef.current = true
+            prependHeightRef.current = scroller.scrollHeight
+            setRangeStart((prev) => addDays(prev, -SCROLL_CHUNK * 7))
+            setWeekCount((count) => count + SCROLL_CHUNK)
+            break
+          }
+          if (entry.target === bottom && entry.isIntersecting) {
+            loadingRef.current = true
+            setWeekCount((count) => count + SCROLL_CHUNK)
+            break
+          }
+        }
+      },
+      { root: scroller, rootMargin: '300px 0px' },
+    )
+
+    observer.observe(top)
+    observer.observe(bottom)
+    return () => observer.disconnect()
+  }, [])
+
+  // Re-arm the loader once the new weeks have rendered.
+  useEffect(() => {
+    loadingRef.current = false
+  }, [rangeStart, weekCount])
+
+  // Keep the viewport still when weeks were inserted above.
+  useLayoutEffect(() => {
+    if (prependHeightRef.current > 0) {
+      const scroller = scrollRef.current
+      if (scroller) {
+        scroller.scrollTop += scroller.scrollHeight - prependHeightRef.current
+      }
+      prependHeightRef.current = 0
+    }
   })
+
+  const weeks: WeekRow[] = Array.from({ length: weekCount }, (_, index) => {
+    const start = addDays(rangeStart, index * 7)
+    const { week } = getISOWeek(start)
+    const days = DAY_LABELS.map((_, dayIndex) => addDays(start, dayIndex))
+    return { key: start.toISOString(), week, days }
+  })
+
+  // Group consecutive weeks by month so each month boundary gets a divider.
+  const sections: MonthSection[] = []
+  for (const week of weeks) {
+    const label = week.days[0].toLocaleDateString(undefined, {
+      month: 'long',
+      year: 'numeric',
+    })
+    const previous = sections[sections.length - 1]
+    if (!previous || previous.label !== label) {
+      sections.push({ key: `${week.key}-month`, label, weeks: [week] })
+    } else {
+      previous.weeks.push(week)
+    }
+  }
 
   const firstDate = weeks[0].days[0]
   const lastDate = weeks[weeks.length - 1].days[6]
@@ -202,13 +303,15 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
       ? `${formatDay(firstDate)} – ${lastDate.getDate()} ${firstDate.getFullYear()}`
       : `${formatDay(firstDate)} – ${formatDay(lastDate)} ${lastDate.getFullYear()}`
 
-  const goToWeek = (offset: number) => {
-    const next = new Date(weekStart)
-    next.setDate(weekStart.getDate() + offset * 7 * layout.weeks)
-    setAnchorDate(next)
+  const goToPage = (offset: number) => {
+    setRangeStart(addDays(rangeStart, offset * 7 * layout.weeksPerScreen))
+    scrollRef.current?.scrollTo({ top: 0 })
   }
 
-  const goToToday = () => setAnchorDate(new Date())
+  const goToToday = () => {
+    setRangeStart(startOfWeek(new Date()))
+    scrollRef.current?.scrollTo({ top: 0 })
+  }
 
   const today = new Date()
 
@@ -222,13 +325,13 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
         </div>
         <div className="calendar-actions">
           <nav className="calendar-nav">
-            <button type="button" onClick={() => goToWeek(-1)} aria-label="Previous weeks">
+            <button type="button" onClick={() => goToPage(-1)} aria-label="Previous weeks">
               ‹
             </button>
             <button type="button" onClick={goToToday}>
               Today
             </button>
-            <button type="button" onClick={() => goToWeek(1)} aria-label="Next weeks">
+            <button type="button" onClick={() => goToPage(1)} aria-label="Next weeks">
               ›
             </button>
           </nav>
@@ -244,66 +347,77 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
         </div>
       </header>
 
-      <div className="week-grid-scroll">
+      <div
+        className="week-grid-scroll"
+        ref={scrollRef}
+        style={{ height: layout.viewportHeight }}
+      >
         <div className="week-grid">
-          {weeks.map(({ week, days }) => (
-            <div className="week-row" key={days[0].toISOString()}>
-              <span className="week-number">{week}</span>
-              {days.map((date, index) => {
-                const isWeekend = index >= 5
-                const isToday = isSameDay(date, today)
-                const className = [
-                  'day-card',
-                  isWeekend ? 'day-card--weekend' : '',
-                  isToday ? 'day-card--today' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')
+          <div className="scroll-sentinel" ref={topSentinelRef} aria-hidden="true" />
+          {sections.map((section) => (
+            <div className="month-section" key={section.key}>
+              <div className="month-divider">{section.label}</div>
+              {section.weeks.map(({ key, week, days }) => (
+                <div className="week-row" key={key}>
+                  <span className="week-number">{week}</span>
+                  {days.map((date, index) => {
+                    const isWeekend = index >= 5
+                    const isToday = isSameDay(date, today)
+                    const className = [
+                      'day-card',
+                      isWeekend ? 'day-card--weekend' : '',
+                      isToday ? 'day-card--today' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
 
-                const dayTasks = tasksForDay(tasks, date)
+                    const dayTasks = tasksForDay(tasks, date)
 
-                return (
-                  <article
-                    key={date.toISOString()}
-                    className={className}
-                    title="Right-click or long-press to add a task"
-                    onContextMenu={(event) => {
-                      event.preventDefault()
-                      openDialogFor(date)
-                    }}
-                    onPointerDown={handleDayPointerDown(date)}
-                    onPointerUp={clearPressTimer}
-                    onPointerLeave={clearPressTimer}
-                    onPointerCancel={clearPressTimer}
-                  >
-                    <header className="day-card-header">
-                      <span className="day-name">{DAY_LABELS[index]}</span>
-                      <span className="day-date">{date.getDate()}</span>
-                    </header>
-                    <div className="day-card-body">
-                      {dayTasks.length === 0 ? (
-                        <p className="day-empty">No tasks yet</p>
-                      ) : (
-                        dayTasks.map((task) => (
-                          <div
-                            key={task.id}
-                            className={`task${task.allDay ? ' task--all-day' : ''}`}
-                          >
-                            {!task.allDay && (
-                              <span className="task-time">
-                                {formatTime(task.start)}–{formatTime(task.end)}
-                              </span>
-                            )}
-                            <span className="task-title">{task.title}</span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </article>
-                )
-              })}
+                    return (
+                      <article
+                        key={date.toISOString()}
+                        className={className}
+                        title="Right-click or long-press to add a task"
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          openDialogFor(date)
+                        }}
+                        onPointerDown={handleDayPointerDown(date)}
+                        onPointerUp={clearPressTimer}
+                        onPointerLeave={clearPressTimer}
+                        onPointerCancel={clearPressTimer}
+                      >
+                        <header className="day-card-header">
+                          <span className="day-name">{DAY_LABELS[index]}</span>
+                          <span className="day-date">{date.getDate()}</span>
+                        </header>
+                        <div className="day-card-body">
+                          {dayTasks.length === 0 ? (
+                            <p className="day-empty">No tasks yet</p>
+                          ) : (
+                            dayTasks.map((task) => (
+                              <div
+                                key={task.id}
+                                className={`task${task.allDay ? ' task--all-day' : ''}`}
+                              >
+                                {!task.allDay && (
+                                  <span className="task-time">
+                                    {formatTime(task.start)}–{formatTime(task.end)}
+                                  </span>
+                                )}
+                                <span className="task-title">{task.title}</span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              ))}
             </div>
           ))}
+          <div className="scroll-sentinel" ref={bottomSentinelRef} aria-hidden="true" />
         </div>
       </div>
 
