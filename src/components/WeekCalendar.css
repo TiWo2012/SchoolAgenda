@@ -4,6 +4,7 @@
   padding: 16px; /* matches CALENDAR_PADDING in WeekCalendar.tsx */
   --day-gap: 12px; /* matches DAY_GAP in WeekCalendar.tsx */
   --day-size: 160px; /* fallback; overridden inline from viewport size */
+  --week-number-width: 36px; /* matches WEEK_NUMBER_COLUMN in WeekCalendar.tsx */
 }
 
 .calendar-header {
@@ -18,11 +19,6 @@
 .calendar-title h1 {
   margin: 0;
   font-size: 1.75rem;
-}
-
-.calendar-week {
-  margin: 0.25rem 0 0;
-  color: #5f6368;
 }
 
 .calendar-nav {
@@ -50,10 +46,26 @@
 
 .week-grid {
   display: grid;
-  grid-template-columns: repeat(7, var(--day-size));
   gap: var(--day-gap);
   width: max-content;
   margin-inline: auto;
+}
+
+.week-row {
+  display: grid;
+  grid-template-columns: var(--week-number-width) repeat(7, var(--day-size));
+  gap: var(--day-gap);
+  align-items: start;
+}
+
+/* Little gray ISO week number, outside the Monday square's top-left corner */
+.week-number {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #9aa0a6;
+  text-align: right;
+  padding-top: 2px;
+  user-select: none;
 }
 
 .day-card {
@@ -132,10 +144,6 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .calendar-week {
-    color: #9aa0a6;
-  }
-
   .day-card {
     background: #26282c;
     border-color: #ffffff1f;
