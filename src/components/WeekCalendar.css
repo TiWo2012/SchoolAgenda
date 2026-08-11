@@ -71,12 +71,6 @@
   margin-inline: auto;
 }
 
-.month-section {
-  display: grid;
-  gap: var(--day-gap);
-  width: max-content;
-}
-
 /* Month boundary: a labeled divider that pushes the new month down */
 .month-divider {
   display: flex;
@@ -99,6 +93,11 @@
 
 .scroll-sentinel {
   height: 1px;
+}
+
+/* Invisible filler cell keeping weekday columns aligned in split weeks */
+.day-placeholder {
+  visibility: hidden;
 }
 
 .week-row {

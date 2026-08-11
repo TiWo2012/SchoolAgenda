@@ -94,11 +94,17 @@ interface WeekRow {
   days: Date[]
 }
 
-interface MonthSection {
-  key: string
-  label: string
-  weeks: WeekRow[]
-}
+type GridItem =
+  | { type: 'divider'; key: string; label: string }
+  | {
+      type: 'week'
+      key: string
+      week: number
+      days: Date[]
+      /** Column (0 = Monday) where this row's first day card sits. */
+      startColumn: number
+      showWeekNumber: boolean
+    }
 
 function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   const containerRef = useRef<HTMLElement>(null)
@@ -277,19 +283,119 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
     return { key: start.toISOString(), week, days }
   })
 
-  // Group consecutive weeks by month so each month boundary gets a divider.
-  const sections: MonthSection[] = []
-  for (const week of weeks) {
-    const label = week.days[0].toLocaleDateString(undefined, {
-      month: 'long',
-      year: 'numeric',
-    })
-    const previous = sections[sections.length - 1]
-    if (!previous || previous.label !== label) {
-      sections.push({ key: `${week.key}-month`, label, weeks: [week] })
-    } else {
-      previous.weeks.push(week)
+  const monthLabel = (date: Date) =>
+    date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+
+  // Build the flat grid of week rows and month dividers. Weeks that cross a
+  // month boundary are split so the new month's columns shift down into
+  // their own row, aligned to the weekday the 1st actually falls on (like
+  // Apple Calendar, which starts every month on the correct weekday).
+  const items: GridItem[] = []
+  let previousMonth = ''
+  weeks.forEach((week, index) => {
+    const startMonth = monthLabel(week.days[0])
+    const endMonth = monthLabel(week.days[6])
+
+    if (index === 0) {
+      items.push({ type: 'divider', key: `${week.key}-start`, label: startMonth })
     }
+
+    if (startMonth !== endMonth) {
+      // This week straddles two months: split it at the boundary.
+      const split = week.days.findIndex(
+        (date, dayIndex) =>
+          dayIndex > 0 && monthLabel(date) !== monthLabel(week.days[dayIndex - 1]),
+      )
+      items.push({
+        type: 'week',
+        key: `${week.key}-a`,
+        week: week.week,
+        days: week.days.slice(0, split),
+        startColumn: 0,
+        showWeekNumber: true,
+      })
+      items.push({
+        type: 'divider',
+        key: `${week.key}-mid`,
+        label: monthLabel(week.days[split]),
+      })
+      items.push({
+        type: 'week',
+        key: `${week.key}-b`,
+        week: week.week,
+        days: week.days.slice(split),
+        startColumn: split,
+        showWeekNumber: false,
+      })
+      previousMonth = endMonth
+    } else {
+      if (index > 0 && startMonth !== previousMonth) {
+        items.push({ type: 'divider', key: `${week.key}-start`, label: startMonth })
+      }
+      items.push({
+        type: 'week',
+        key: week.key,
+        week: week.week,
+        days: week.days,
+        startColumn: 0,
+        showWeekNumber: true,
+      })
+      previousMonth = endMonth
+    }
+  })
+
+  const renderDayCard = (date: Date, column: number) => {
+    const isWeekend = column >= 5
+    const isToday = isSameDay(date, today)
+    const className = [
+      'day-card',
+      isWeekend ? 'day-card--weekend' : '',
+      isToday ? 'day-card--today' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+
+    const dayTasks = tasksForDay(tasks, date)
+
+    return (
+      <article
+        key={date.toISOString()}
+        className={className}
+        title="Right-click or long-press to add a task"
+        onContextMenu={(event) => {
+          event.preventDefault()
+          openDialogFor(date)
+        }}
+        onPointerDown={handleDayPointerDown(date)}
+        onPointerUp={clearPressTimer}
+        onPointerLeave={clearPressTimer}
+        onPointerCancel={clearPressTimer}
+      >
+        <header className="day-card-header">
+          <span className="day-name">{DAY_LABELS[column]}</span>
+          <span className="day-date">{date.getDate()}</span>
+        </header>
+        <div className="day-card-body">
+          {dayTasks.length === 0 ? (
+            <p className="day-empty">No tasks yet</p>
+          ) : (
+            dayTasks.map((task) => (
+              <div
+                key={task.id}
+                className={`task${task.allDay ? ' task--all-day' : ''}`}
+              >
+                {!task.allDay && (
+                  <span className="task-time">
+                    {formatTime(task.start)}–{formatTime(task.end)}
+                  </span>
+                )}
+                <span className="task-title">{task.title}</span>
+              </div>
+            ))
+          )}
+        </div>
+      </article>
+    )
   }
 
   const goToPage = (offset: number) => {
@@ -340,69 +446,45 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
       >
         <div className="week-grid">
           <div className="scroll-sentinel" ref={topSentinelRef} aria-hidden="true" />
-          {sections.map((section) => (
-            <div className="month-section" key={section.key}>
-              <div className="month-divider">{section.label}</div>
-              {section.weeks.map(({ key, week, days }) => (
-                <div className="week-row" key={key}>
-                  <span className="week-number">{week}</span>
-                  {days.map((date, index) => {
-                    const isWeekend = index >= 5
-                    const isToday = isSameDay(date, today)
-                    const className = [
-                      'day-card',
-                      isWeekend ? 'day-card--weekend' : '',
-                      isToday ? 'day-card--today' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')
-
-                    const dayTasks = tasksForDay(tasks, date)
-
-                    return (
-                      <article
-                        key={date.toISOString()}
-                        className={className}
-                        title="Right-click or long-press to add a task"
-                        onContextMenu={(event) => {
-                          event.preventDefault()
-                          openDialogFor(date)
-                        }}
-                        onPointerDown={handleDayPointerDown(date)}
-                        onPointerUp={clearPressTimer}
-                        onPointerLeave={clearPressTimer}
-                        onPointerCancel={clearPressTimer}
-                      >
-                        <header className="day-card-header">
-                          <span className="day-name">{DAY_LABELS[index]}</span>
-                          <span className="day-date">{date.getDate()}</span>
-                        </header>
-                        <div className="day-card-body">
-                          {dayTasks.length === 0 ? (
-                            <p className="day-empty">No tasks yet</p>
-                          ) : (
-                            dayTasks.map((task) => (
-                              <div
-                                key={task.id}
-                                className={`task${task.allDay ? ' task--all-day' : ''}`}
-                              >
-                                {!task.allDay && (
-                                  <span className="task-time">
-                                    {formatTime(task.start)}–{formatTime(task.end)}
-                                  </span>
-                                )}
-                                <span className="task-title">{task.title}</span>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </article>
-                    )
-                  })}
+          {items.map((item) => {
+            if (item.type === 'divider') {
+              return (
+                <div className="month-divider" key={item.key}>
+                  {item.label}
                 </div>
-              ))}
-            </div>
-          ))}
+              )
+            }
+
+            const { key, days, startColumn, showWeekNumber } = item
+            return (
+              <div className="week-row" key={key}>
+                {showWeekNumber ? (
+                  <span className="week-number">{item.week}</span>
+                ) : (
+                  <span className="week-number" aria-hidden="true" />
+                )}
+                {Array.from({ length: startColumn }).map((_, index) => (
+                  <span
+                    className="day-placeholder"
+                    key={`lead-${index}`}
+                    aria-hidden="true"
+                  />
+                ))}
+                {days.map((date, index) =>
+                  renderDayCard(date, startColumn + index),
+                )}
+                {Array.from({ length: 7 - startColumn - days.length }).map(
+                  (_, index) => (
+                    <span
+                      className="day-placeholder"
+                      key={`tail-${index}`}
+                      aria-hidden="true"
+                    />
+                  ),
+                )}
+              </div>
+            )
+          })}
           <div className="scroll-sentinel" ref={bottomSentinelRef} aria-hidden="true" />
         </div>
       </div>
