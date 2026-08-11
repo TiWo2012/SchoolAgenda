@@ -25,6 +25,12 @@
   color: #5f6368;
 }
 
+.calendar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .calendar-nav {
   display: flex;
   gap: 0.5rem;
@@ -41,6 +47,25 @@
 
 .calendar-nav button:hover {
   background: #0001;
+}
+
+.add-task-btn {
+  width: 2.4rem;
+  height: 2.4rem;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: #4f7cff;
+  color: #fff;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px #4f7cff66;
+}
+
+.add-task-btn:hover {
+  background: #3d68e6;
 }
 
 .week-grid-scroll {
@@ -65,6 +90,11 @@
   border-radius: 12px;
   background: #fafafa;
   overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 .day-card-header {
@@ -108,6 +138,33 @@
   font-size: 0.75rem;
   font-style: italic;
   color: #9aa0a6;
+}
+
+.task {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  background: #4f7cff22;
+  border-left: 3px solid #4f7cff;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.task--all-day {
+  background: #34a85322;
+  border-left-color: #34a853;
+}
+
+.task-time {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: #5f6368;
+}
+
+.task-title {
+  overflow-wrap: anywhere;
 }
 
 /* Weekends: gray instead of the regular color scheme */
@@ -164,5 +221,9 @@
 
   .calendar-nav button:hover {
     background: #ffffff14;
+  }
+
+  .task-time {
+    color: #9aa0a6;
   }
 }

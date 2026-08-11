@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
+import TaskDialog from './TaskDialog'
+import type { Task } from '../types'
 import './WeekCalendar.css'
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
@@ -13,6 +15,8 @@ const HEADER_MARGIN = 12
 /** Squares never shrink below / grow above these bounds. */
 const MIN_DAY_SIZE = 96
 const MAX_DAY_SIZE = 300
+/** Hold a day card this long with the primary button to create a task. */
+const LONG_PRESS_MS = 500
 
 interface WeekInfo {
   week: number
@@ -54,11 +58,78 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-function WeekCalendar() {
+function formatTime(date: Date): string {
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+}
+
+/** Tasks overlapping the given day, all-day first, then by start time. */
+function tasksForDay(tasks: Task[], day: Date): Task[] {
+  const dayStart = new Date(day)
+  dayStart.setHours(0, 0, 0, 0)
+  const dayEnd = new Date(day)
+  dayEnd.setHours(23, 59, 59, 999)
+
+  return tasks
+    .filter((task) => task.start <= dayEnd && task.end >= dayStart)
+    .sort((a, b) => {
+      if (a.allDay !== b.allDay) return a.allDay ? -1 : 1
+      return a.start.getTime() - b.start.getTime()
+    })
+}
+
+interface WeekCalendarProps {
+  tasks: Task[]
+  onCreateTask: (task: Omit<Task, 'id'>) => void
+}
+
+function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   const containerRef = useRef<HTMLElement>(null)
   const headerRef = useRef<HTMLElement>(null)
   const [anchorDate, setAnchorDate] = useState(() => new Date())
   const [daySize, setDaySize] = useState(MIN_DAY_SIZE)
+
+  // Task creation dialog: which day to pre-fill and a key so the dialog
+  // resets its form state every time it is opened.
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [dialogDate, setDialogDate] = useState(() => new Date())
+  const [dialogKey, setDialogKey] = useState(0)
+  const dialogOpenRef = useRef(false)
+
+  const pressTimerRef = useRef<number | null>(null)
+
+  const clearPressTimer = () => {
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current)
+      pressTimerRef.current = null
+    }
+  }
+
+  // Clear any pending long-press timer when the component unmounts.
+  useEffect(() => clearPressTimer, [])
+
+  const openDialogFor = (date: Date) => {
+    clearPressTimer()
+    if (dialogOpenRef.current) return
+    dialogOpenRef.current = true
+    setDialogDate(date)
+    setDialogKey((key) => key + 1)
+    setDialogOpen(true)
+  }
+
+  const closeDialog = () => {
+    dialogOpenRef.current = false
+    setDialogOpen(false)
+  }
+
+  const handleDayPointerDown = (date: Date) => (event: ReactPointerEvent) => {
+    // Only the primary button / touch can trigger a long press.
+    if (event.button !== 0) return
+    clearPressTimer()
+    pressTimerRef.current = window.setTimeout(
+      () => openDialogFor(date),
+      LONG_PRESS_MS,
+    )
+  }
 
   // Size the day squares to fit the viewport: as wide as the container
   // allows (7 columns + gaps) but no taller than the space below the header.
@@ -130,17 +201,28 @@ function WeekCalendar() {
           <h1>{rangeLabel}</h1>
           <p className="calendar-week">Calendar week {week}</p>
         </div>
-        <nav className="calendar-nav">
-          <button type="button" onClick={() => goToWeek(-1)} aria-label="Previous week">
-            ‹
+        <div className="calendar-actions">
+          <nav className="calendar-nav">
+            <button type="button" onClick={() => goToWeek(-1)} aria-label="Previous week">
+              ‹
+            </button>
+            <button type="button" onClick={goToToday}>
+              Today
+            </button>
+            <button type="button" onClick={() => goToWeek(1)} aria-label="Next week">
+              ›
+            </button>
+          </nav>
+          <button
+            type="button"
+            className="add-task-btn"
+            aria-label="Add task"
+            title="Add task"
+            onClick={() => openDialogFor(new Date())}
+          >
+            +
           </button>
-          <button type="button" onClick={goToToday}>
-            Today
-          </button>
-          <button type="button" onClick={() => goToWeek(1)} aria-label="Next week">
-            ›
-          </button>
-        </nav>
+        </div>
       </header>
 
       <div className="week-grid-scroll">
@@ -156,20 +238,59 @@ function WeekCalendar() {
               .filter(Boolean)
               .join(' ')
 
+            const dayTasks = tasksForDay(tasks, date)
+
             return (
-              <article key={date.toISOString()} className={className}>
+              <article
+                key={date.toISOString()}
+                className={className}
+                title="Right-click or long-press to add a task"
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  openDialogFor(date)
+                }}
+                onPointerDown={handleDayPointerDown(date)}
+                onPointerUp={clearPressTimer}
+                onPointerLeave={clearPressTimer}
+                onPointerCancel={clearPressTimer}
+              >
                 <header className="day-card-header">
                   <span className="day-name">{DAY_LABELS[index]}</span>
                   <span className="day-date">{date.getDate()}</span>
                 </header>
                 <div className="day-card-body">
-                  <p className="day-empty">No tasks yet</p>
+                  {dayTasks.length === 0 ? (
+                    <p className="day-empty">No tasks yet</p>
+                  ) : (
+                    dayTasks.map((task) => (
+                      <div
+                        key={task.id}
+                        className={`task${task.allDay ? ' task--all-day' : ''}`}
+                      >
+                        {!task.allDay && (
+                          <span className="task-time">
+                            {formatTime(task.start)}–{formatTime(task.end)}
+                          </span>
+                        )}
+                        <span className="task-title">{task.title}</span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </article>
             )
           })}
         </div>
       </div>
+
+      {dialogOpen && (
+        <TaskDialog
+          key={dialogKey}
+          initialDate={dialogDate}
+          onSubmit={onCreateTask}
+          onClose={closeDialog}
+        />
+      )}
     </section>
   )
 }
