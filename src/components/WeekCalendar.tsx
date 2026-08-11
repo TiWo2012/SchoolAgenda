@@ -60,10 +60,6 @@ function isSameDay(a: Date, b: Date): boolean {
   )
 }
 
-function formatDay(date: Date): string {
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
@@ -296,13 +292,6 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
     }
   }
 
-  const firstDate = weeks[0].days[0]
-  const lastDate = weeks[weeks.length - 1].days[6]
-  const rangeLabel =
-    firstDate.getMonth() === lastDate.getMonth()
-      ? `${formatDay(firstDate)} – ${lastDate.getDate()} ${firstDate.getFullYear()}`
-      : `${formatDay(firstDate)} – ${formatDay(lastDate)} ${lastDate.getFullYear()}`
-
   const goToPage = (offset: number) => {
     setRangeStart(addDays(rangeStart, offset * 7 * layout.weeksPerScreen))
     scrollRef.current?.scrollTo({ top: 0 })
@@ -320,9 +309,6 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   return (
     <section className="calendar" ref={containerRef} style={daySizeStyle}>
       <header className="calendar-header" ref={headerRef}>
-        <div className="calendar-title">
-          <h1>{rangeLabel}</h1>
-        </div>
         <div className="calendar-actions">
           <nav className="calendar-nav">
             <button type="button" onClick={() => goToPage(-1)} aria-label="Previous weeks">

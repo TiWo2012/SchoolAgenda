@@ -10,15 +10,10 @@
 .calendar-header {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 1rem;
   flex-wrap: wrap;
   margin-bottom: 12px; /* matches HEADER_MARGIN in WeekCalendar.tsx */
-}
-
-.calendar-title h1 {
-  margin: 0;
-  font-size: 1.75rem;
 }
 
 .calendar-actions {
