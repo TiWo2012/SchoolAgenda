@@ -1,7 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import './WeekCalendar.css'
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
+
+/** Gap between day squares, must match the `--day-gap` CSS variable. */
+const DAY_GAP = 12
+/** Calendar padding, must match the `.calendar` padding in CSS. */
+const CALENDAR_PADDING = 16
+/** Margin below the header, must match `.calendar-header` margin. */
+const HEADER_MARGIN = 12
+/** Squares never shrink below / grow above these bounds. */
+const MIN_DAY_SIZE = 96
+const MAX_DAY_SIZE = 300
 
 interface WeekInfo {
   week: number
@@ -39,8 +50,54 @@ function formatDay(date: Date): string {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
 function WeekCalendar() {
+  const containerRef = useRef<HTMLElement>(null)
+  const headerRef = useRef<HTMLElement>(null)
   const [anchorDate, setAnchorDate] = useState(() => new Date())
+  const [daySize, setDaySize] = useState(MIN_DAY_SIZE)
+
+  // Size the day squares to fit the viewport: as wide as the container
+  // allows (7 columns + gaps) but no taller than the space below the header.
+  useEffect(() => {
+    const update = () => {
+      const container = containerRef.current
+      const header = headerRef.current
+      if (!container || !header) return
+
+      const containerWidth = container.clientWidth
+      const containerTop = container.getBoundingClientRect().top
+      const headerHeight = header.offsetHeight
+
+      const widthBased = Math.floor(
+        (containerWidth - CALENDAR_PADDING * 2 - DAY_GAP * 6) / 7,
+      )
+      const heightBased = Math.floor(
+        window.innerHeight -
+          containerTop -
+          CALENDAR_PADDING -
+          headerHeight -
+          HEADER_MARGIN -
+          CALENDAR_PADDING,
+      )
+
+      setDaySize(clamp(Math.min(widthBased, heightBased), MIN_DAY_SIZE, MAX_DAY_SIZE))
+    }
+
+    update()
+    window.addEventListener('resize', update)
+    const observer = new ResizeObserver(update)
+    if (containerRef.current) observer.observe(containerRef.current)
+    if (headerRef.current) observer.observe(headerRef.current)
+    return () => {
+      window.removeEventListener('resize', update)
+      observer.disconnect()
+    }
+  }, [])
+
   const weekStart = startOfWeek(anchorDate)
   const { week } = getISOWeek(weekStart)
   const today = new Date()
@@ -64,9 +121,11 @@ function WeekCalendar() {
 
   const goToToday = () => setAnchorDate(new Date())
 
+  const daySizeStyle = { '--day-size': `${daySize}px` } as CSSProperties
+
   return (
-    <section className="calendar">
-      <header className="calendar-header">
+    <section className="calendar" ref={containerRef} style={daySizeStyle}>
+      <header className="calendar-header" ref={headerRef}>
         <div className="calendar-title">
           <h1>{rangeLabel}</h1>
           <p className="calendar-week">Calendar week {week}</p>
@@ -84,30 +143,32 @@ function WeekCalendar() {
         </nav>
       </header>
 
-      <div className="week-grid">
-        {days.map((date, index) => {
-          const isWeekend = index >= 5
-          const isToday = isSameDay(date, today)
-          const className = [
-            'day-card',
-            isWeekend ? 'day-card--weekend' : '',
-            isToday ? 'day-card--today' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')
+      <div className="week-grid-scroll">
+        <div className="week-grid">
+          {days.map((date, index) => {
+            const isWeekend = index >= 5
+            const isToday = isSameDay(date, today)
+            const className = [
+              'day-card',
+              isWeekend ? 'day-card--weekend' : '',
+              isToday ? 'day-card--today' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
 
-          return (
-            <article key={date.toISOString()} className={className}>
-              <header className="day-card-header">
-                <span className="day-name">{DAY_LABELS[index]}</span>
-                <span className="day-date">{date.getDate()}</span>
-              </header>
-              <div className="day-card-body">
-                <p className="day-empty">No tasks yet</p>
-              </div>
-            </article>
-          )
-        })}
+            return (
+              <article key={date.toISOString()} className={className}>
+                <header className="day-card-header">
+                  <span className="day-name">{DAY_LABELS[index]}</span>
+                  <span className="day-date">{date.getDate()}</span>
+                </header>
+                <div className="day-card-body">
+                  <p className="day-empty">No tasks yet</p>
+                </div>
+              </article>
+            )
+          })}
+        </div>
       </div>
     </section>
   )
