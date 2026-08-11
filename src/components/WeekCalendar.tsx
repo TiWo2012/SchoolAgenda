@@ -12,6 +12,8 @@ const DAY_GAP = 12
 const CALENDAR_PADDING = 16
 /** Margin below the header, must match `.calendar-header` margin. */
 const HEADER_MARGIN = 12
+/** Gutter holding the week numbers, must match `--week-number-width` in CSS. */
+const WEEK_NUMBER_COLUMN = 36
 /** Squares never shrink below / grow above these bounds. */
 const MIN_DAY_SIZE = 96
 const MAX_DAY_SIZE = 300
@@ -86,7 +88,7 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   const containerRef = useRef<HTMLElement>(null)
   const headerRef = useRef<HTMLElement>(null)
   const [anchorDate, setAnchorDate] = useState(() => new Date())
-  const [daySize, setDaySize] = useState(MIN_DAY_SIZE)
+  const [layout, setLayout] = useState({ daySize: MIN_DAY_SIZE, weeks: 1 })
 
   // Task creation dialog: which day to pre-fill and a key so the dialog
   // resets its form state every time it is opened.
@@ -131,8 +133,8 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
     )
   }
 
-  // Size the day squares to fit the viewport: as wide as the container
-  // allows (7 columns + gaps) but no taller than the space below the header.
+  // Fit as many full week rows as the space below the header allows, then
+  // grow the day squares to fill the leftover width and height.
   useEffect(() => {
     const update = () => {
       const container = containerRef.current
@@ -143,19 +145,29 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
       const containerTop = container.getBoundingClientRect().top
       const headerHeight = header.offsetHeight
 
-      const widthBased = Math.floor(
-        (containerWidth - CALENDAR_PADDING * 2 - DAY_GAP * 6) / 7,
-      )
-      const heightBased = Math.floor(
+      const availableHeight =
         window.innerHeight -
-          containerTop -
-          CALENDAR_PADDING -
-          headerHeight -
-          HEADER_MARGIN -
-          CALENDAR_PADDING,
+        containerTop -
+        CALENDAR_PADDING -
+        headerHeight -
+        HEADER_MARGIN -
+        CALENDAR_PADDING
+
+      // Most weeks that fit at the minimum square size…
+      const weeks = Math.max(
+        1,
+        Math.floor((availableHeight + DAY_GAP) / (MIN_DAY_SIZE + DAY_GAP)),
+      )
+      // …then grow the squares to use the leftover height and the full width.
+      const heightBased = Math.floor((availableHeight + DAY_GAP) / weeks - DAY_GAP)
+      const widthBased = Math.floor(
+        (containerWidth - CALENDAR_PADDING * 2 - DAY_GAP * 7 - WEEK_NUMBER_COLUMN) / 7,
       )
 
-      setDaySize(clamp(Math.min(widthBased, heightBased), MIN_DAY_SIZE, MAX_DAY_SIZE))
+      setLayout({
+        weeks,
+        daySize: clamp(Math.min(widthBased, heightBased), MIN_DAY_SIZE, MAX_DAY_SIZE),
+      })
     }
 
     update()
@@ -170,46 +182,53 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
   }, [])
 
   const weekStart = startOfWeek(anchorDate)
-  const { week } = getISOWeek(weekStart)
-  const today = new Date()
 
-  const days = DAY_LABELS.map((_, index) => {
-    const date = new Date(weekStart)
-    date.setDate(weekStart.getDate() + index)
-    return date
+  const weeks = Array.from({ length: layout.weeks }, (_, weekIndex) => {
+    const start = new Date(weekStart)
+    start.setDate(weekStart.getDate() + weekIndex * 7)
+    const { week } = getISOWeek(start)
+    const days = DAY_LABELS.map((_, dayIndex) => {
+      const date = new Date(start)
+      date.setDate(start.getDate() + dayIndex)
+      return date
+    })
+    return { week, days }
   })
 
+  const firstDate = weeks[0].days[0]
+  const lastDate = weeks[weeks.length - 1].days[6]
   const rangeLabel =
-    days[0].getMonth() === days[6].getMonth()
-      ? `${formatDay(days[0])} – ${days[6].getDate()} ${days[0].getFullYear()}`
-      : `${formatDay(days[0])} – ${formatDay(days[6])} ${days[6].getFullYear()}`
+    firstDate.getMonth() === lastDate.getMonth()
+      ? `${formatDay(firstDate)} – ${lastDate.getDate()} ${firstDate.getFullYear()}`
+      : `${formatDay(firstDate)} – ${formatDay(lastDate)} ${lastDate.getFullYear()}`
 
   const goToWeek = (offset: number) => {
     const next = new Date(weekStart)
-    next.setDate(weekStart.getDate() + offset * 7)
+    next.setDate(weekStart.getDate() + offset * 7 * layout.weeks)
     setAnchorDate(next)
   }
 
   const goToToday = () => setAnchorDate(new Date())
 
-  const daySizeStyle = { '--day-size': `${daySize}px` } as CSSProperties
+  const today = new Date()
+
+  const daySizeStyle = { '--day-size': `${layout.daySize}px` } as CSSProperties
 
   return (
     <section className="calendar" ref={containerRef} style={daySizeStyle}>
       <header className="calendar-header" ref={headerRef}>
         <div className="calendar-title">
           <h1>{rangeLabel}</h1>
-          <p className="calendar-week">Calendar week {week}</p>
         </div>
         <div className="calendar-actions">
           <nav className="calendar-nav">
-            <button type="button" onClick={() => goToWeek(-1)} aria-label="Previous week">
+            <button type="button" onClick={() => goToWeek(-1)} aria-label="Previous weeks">
               ‹
             </button>
             <button type="button" onClick={goToToday}>
               Today
             </button>
-            <button type="button" onClick={() => goToWeek(1)} aria-label="Next week">
+            <button type="button" onClick={() => goToWeek(1)} aria-label="Next weeks">
               ›
             </button>
           </nav>
@@ -227,59 +246,64 @@ function WeekCalendar({ tasks, onCreateTask }: WeekCalendarProps) {
 
       <div className="week-grid-scroll">
         <div className="week-grid">
-          {days.map((date, index) => {
-            const isWeekend = index >= 5
-            const isToday = isSameDay(date, today)
-            const className = [
-              'day-card',
-              isWeekend ? 'day-card--weekend' : '',
-              isToday ? 'day-card--today' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')
+          {weeks.map(({ week, days }) => (
+            <div className="week-row" key={days[0].toISOString()}>
+              <span className="week-number">{week}</span>
+              {days.map((date, index) => {
+                const isWeekend = index >= 5
+                const isToday = isSameDay(date, today)
+                const className = [
+                  'day-card',
+                  isWeekend ? 'day-card--weekend' : '',
+                  isToday ? 'day-card--today' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')
 
-            const dayTasks = tasksForDay(tasks, date)
+                const dayTasks = tasksForDay(tasks, date)
 
-            return (
-              <article
-                key={date.toISOString()}
-                className={className}
-                title="Right-click or long-press to add a task"
-                onContextMenu={(event) => {
-                  event.preventDefault()
-                  openDialogFor(date)
-                }}
-                onPointerDown={handleDayPointerDown(date)}
-                onPointerUp={clearPressTimer}
-                onPointerLeave={clearPressTimer}
-                onPointerCancel={clearPressTimer}
-              >
-                <header className="day-card-header">
-                  <span className="day-name">{DAY_LABELS[index]}</span>
-                  <span className="day-date">{date.getDate()}</span>
-                </header>
-                <div className="day-card-body">
-                  {dayTasks.length === 0 ? (
-                    <p className="day-empty">No tasks yet</p>
-                  ) : (
-                    dayTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className={`task${task.allDay ? ' task--all-day' : ''}`}
-                      >
-                        {!task.allDay && (
-                          <span className="task-time">
-                            {formatTime(task.start)}–{formatTime(task.end)}
-                          </span>
-                        )}
-                        <span className="task-title">{task.title}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </article>
-            )
-          })}
+                return (
+                  <article
+                    key={date.toISOString()}
+                    className={className}
+                    title="Right-click or long-press to add a task"
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      openDialogFor(date)
+                    }}
+                    onPointerDown={handleDayPointerDown(date)}
+                    onPointerUp={clearPressTimer}
+                    onPointerLeave={clearPressTimer}
+                    onPointerCancel={clearPressTimer}
+                  >
+                    <header className="day-card-header">
+                      <span className="day-name">{DAY_LABELS[index]}</span>
+                      <span className="day-date">{date.getDate()}</span>
+                    </header>
+                    <div className="day-card-body">
+                      {dayTasks.length === 0 ? (
+                        <p className="day-empty">No tasks yet</p>
+                      ) : (
+                        dayTasks.map((task) => (
+                          <div
+                            key={task.id}
+                            className={`task${task.allDay ? ' task--all-day' : ''}`}
+                          >
+                            {!task.allDay && (
+                              <span className="task-time">
+                                {formatTime(task.start)}–{formatTime(task.end)}
+                              </span>
+                            )}
+                            <span className="task-title">{task.title}</span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          ))}
         </div>
       </div>
 
