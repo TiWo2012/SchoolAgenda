@@ -1,0 +1,158 @@
+.calendar {
+  width: min(100%, 1400px);
+  padding: 2rem;
+}
+
+.calendar-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+
+.calendar-title h1 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.calendar-week {
+  margin: 0.25rem 0 0;
+  color: #5f6368;
+}
+
+.calendar-nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.calendar-nav button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #888;
+  background: transparent;
+  cursor: pointer;
+}
+
+.calendar-nav button:hover {
+  background: #0001;
+}
+
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.day-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #8885;
+  border-radius: 12px;
+  background: #fafafa;
+  overflow: hidden;
+  aspect-ratio: 1;
+  min-height: 180px;
+}
+
+.day-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid #8882;
+}
+
+.day-name {
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  color: #555;
+}
+
+.day-date {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  background: #0001;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.day-card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.8rem 0.8rem;
+  overflow: auto;
+}
+
+.day-empty {
+  margin: auto;
+  font-size: 0.8rem;
+  font-style: italic;
+  color: #9aa0a6;
+}
+
+/* Weekends: gray instead of the regular color scheme */
+.day-card--weekend {
+  background: #e3e4e6;
+  border-color: #c9cbce;
+}
+
+.day-card--weekend .day-name {
+  color: #6d7075;
+}
+
+/* Today */
+.day-card--today {
+  border-color: #4f7cff;
+  box-shadow: 0 0 0 2px #4f7cff40;
+}
+
+.day-card--today .day-date {
+  background: #4f7cff;
+  color: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .calendar-week {
+    color: #9aa0a6;
+  }
+
+  .day-card {
+    background: #26282c;
+    border-color: #ffffff1f;
+  }
+
+  .day-card--weekend {
+    background: #33353a;
+    border-color: #ffffff12;
+  }
+
+  .day-card--weekend .day-name {
+    color: #9aa0a6;
+  }
+
+  .day-name {
+    color: #b7bcc2;
+  }
+
+  .day-date {
+    background: #ffffff14;
+  }
+
+  .calendar-nav button {
+    color: inherit;
+  }
+
+  .calendar-nav button:hover {
+    background: #ffffff14;
+  }
+}
